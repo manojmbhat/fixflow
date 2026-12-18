@@ -164,6 +164,23 @@ export function IncidentDetailPage() {
           </div>
         ) : null}
 
+        {incident.possibleRecurrenceOfId ? (
+          <div className="callout callout-warning" style={{ marginBottom: 18 }}>
+            <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>Possible recurrence of Incident #{incident.possibleRecurrenceOfId}:</strong> This{' '}
+              {CATEGORY_LABELS[incident.category]?.toLowerCase()} report falls near previously resolved{' '}
+              <Link to={`/incidents/${incident.possibleRecurrenceOfId}`} style={{ fontWeight: 700 }}>
+                Incident #{incident.possibleRecurrenceOfId}
+              </Link>
+              {incident.recurrenceDistanceMeters != null
+                ? ` (~${incident.recurrenceDistanceMeters} m away)`
+                : ''}
+              .
+            </div>
+          </div>
+        ) : null}
+
         <div className="page-header">
           <div>
             <div className="meta-row" style={{ marginBottom: 8 }}>

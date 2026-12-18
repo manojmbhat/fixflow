@@ -1,29 +1,72 @@
-export const NAGARABHAVI_PIN = '560072';
-
-export const NAGARABHAVI_CENTER = {
-  lat: 12.9581,
-  lng: 77.5188,
+export const PROTOTYPE_SERVICE_AREA = {
+  label: 'prototype service area',
+  name: 'Nagarabhavi',
+  postalCode: '560072',
+  center: {
+    lat: 12.9581,
+    lng: 77.5188,
+  },
+  // Bounding box covering Nagarabhavi 1st & 2nd Stage, Annapoorneshwari Nagar,
+  // Papareddipalya, Malagala, Moodala Palya, MPM/Vinayaka Layouts, and Dr. AIT / ORR (PIN 560072)
+  bounds: {
+    minLat: 12.942,
+    maxLat: 12.982,
+    minLng: 77.495,
+    maxLng: 77.535,
+  },
 };
 
-// Bounding box covering Nagarabhavi 1st & 2nd Stage, Annapoorneshwari Nagar,
-// Papareddipalya, Malagala, Moodala Palya, MPM/Vinayaka Layouts, and Dr. AIT / ORR (PIN 560072)
-export const NAGARABHAVI_BOUNDS = {
-  minLat: 12.942,
-  maxLat: 12.982,
-  minLng: 77.495,
-  maxLng: 77.535,
+export const DETECTION_CONFIG = {
+  duplicateRadiusMeters: 350,
+  duplicateWindowDays: 30,
+  recurrenceRadiusMeters: 350,
+  recurrenceWindowDays: 90,
+  hotspotGridDecimals: 3, // ~0.001° ≈ 100 m grid
 };
+
+export const NAGARABHAVI_PIN = PROTOTYPE_SERVICE_AREA.postalCode;
+export const NAGARABHAVI_CENTER = PROTOTYPE_SERVICE_AREA.center;
+export const NAGARABHAVI_BOUNDS = PROTOTYPE_SERVICE_AREA.bounds;
 
 export function isWithinNagarabhavi(lat, lng) {
   const nLat = Number(lat);
   const nLng = Number(lng);
   if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
   return (
-    nLat >= NAGARABHAVI_BOUNDS.minLat &&
-    nLat <= NAGARABHAVI_BOUNDS.maxLat &&
-    nLng >= NAGARABHAVI_BOUNDS.minLng &&
-    nLng <= NAGARABHAVI_BOUNDS.maxLng
+    nLat >= PROTOTYPE_SERVICE_AREA.bounds.minLat &&
+    nLat <= PROTOTYPE_SERVICE_AREA.bounds.maxLat &&
+    nLng >= PROTOTYPE_SERVICE_AREA.bounds.minLng &&
+    nLng <= PROTOTYPE_SERVICE_AREA.bounds.maxLng
   );
+}
+
+export function jaccardWordSimilarity(textA = '', textB = '') {
+  const tokenize = (text) =>
+    new Set(
+      String(text)
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2)
+    );
+  const setA = tokenize(textA);
+  const setB = tokenize(textB);
+  if (setA.size === 0 || setB.size === 0) return 0;
+
+  let intersection = 0;
+  setA.forEach((word) => {
+    if (setB.has(word)) intersection += 1;
+  });
+  const union = setA.size + setB.size - intersection;
+  return union === 0 ? 0 : Number((intersection / union).toFixed(2));
+}
+
+export function roundGridCoords(lat, lng, decimals = DETECTION_CONFIG.hotspotGridDecimals) {
+  const factor = 10 ** decimals;
+  return {
+    gridLat: Number((Math.round(Number(lat) * factor) / factor).toFixed(decimals)),
+    gridLng: Number((Math.round(Number(lng) * factor) / factor).toFixed(decimals)),
+  };
 }
 
 export const NAGARABHAVI_LOCALITIES = [

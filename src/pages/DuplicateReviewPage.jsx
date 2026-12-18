@@ -7,7 +7,7 @@ import {
   getDuplicatePairs,
   linkDuplicateIncident,
 } from '../services/api';
-import { CATEGORY_LABELS, formatDateTime } from '../utils/constants';
+import { CATEGORY_LABELS, DETECTION_CONFIG, formatDateTime } from '../utils/constants';
 import { StatusBadge } from '../components/StatusBadge';
 import { IncidentMap } from '../components/IncidentMap';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../components/StateViews';
@@ -78,8 +78,11 @@ export function DuplicateReviewPage() {
           <div>
             <h1 className="page-title">Duplicate Review</h1>
             <p className="page-subtitle">
-              Compare nearby same-category reports side by side. Selecting &ldquo;Same fault&rdquo; links the
-              newer report to the primary incident without deleting either history.
+              Compare nearby same-category reports within{' '}
+              <strong>{DETECTION_CONFIG.duplicateRadiusMeters} m</strong> and a{' '}
+              <strong>{DETECTION_CONFIG.duplicateWindowDays}-day</strong> window, ranked by
+              description Jaccard similarity. Selecting &ldquo;Same fault&rdquo; links the newer
+              report without deleting either history.
             </p>
           </div>
           <Link to="/admin/queue" className="btn btn-secondary">
@@ -126,11 +129,28 @@ export function DuplicateReviewPage() {
                   }}
                 >
                   <div>
-                    <span className="mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
-                      Proximity match: ~{pair.distanceMeters} m apart
-                    </span>
-                    <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                      Category: <strong>{CATEGORY_LABELS[pair.primary.category]}</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                      <span className="mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                        Distance: ~{pair.distanceMeters} m apart
+                      </span>
+                      <span
+                        className="mono"
+                        style={{
+                          padding: '3px 9px',
+                          borderRadius: 'var(--radius-pill)',
+                          background: 'var(--primary-soft)',
+                          border: '1px solid var(--primary-border)',
+                          color: 'var(--primary)',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Jaccard Similarity: {pair.similarityPercent}% ({pair.similarityScore.toFixed(2)})
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      Category: <strong>{CATEGORY_LABELS[pair.primary.category]}</strong> •{' '}
+                      Reported {pair.windowDays} {pair.windowDays === 1 ? 'day' : 'days'} apart (≤{' '}
+                      {DETECTION_CONFIG.duplicateWindowDays}-day window)
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

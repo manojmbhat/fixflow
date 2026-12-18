@@ -4,10 +4,20 @@ import {
   INITIAL_INCIDENTS,
   MAINTENANCE_WORKERS,
 } from '../mock/seedData';
-import { NAGARABHAVI_PIN, haversineMeters, isWithinNagarabhavi } from '../utils/constants';
+import {
+  CATEGORY_LABELS,
+  DETECTION_CONFIG,
+  NAGARABHAVI_PIN,
+  PROTOTYPE_SERVICE_AREA,
+  haversineMeters,
+  isWithinNagarabhavi,
+  jaccardWordSimilarity,
+  roundGridCoords,
+} from '../utils/constants';
 
-const DB_STORAGE_KEY = 'fixflow_db_v2_560072';
+const DB_STORAGE_KEY = 'fixflow_db_v3_560072';
 const SIMULATED_DELAY_MS = 160;
+const DAY_MS = 86400000;
 
 function delay(ms = SIMULATED_DELAY_MS) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -64,6 +74,63 @@ function pairKey(idA, idB) {
   return `${a}-${b}`;
 }
 
+export function findPossibleRecurrence(
+  incident,
+  allIncidents,
+  {
+    radiusMeters = DETECTION_CONFIG.recurrenceRadiusMeters,
+    windowDays = DETECTION_CONFIG.recurrenceWindowDays,
+  } = {}
+) {
+  if (!incident || incident.linkedToIncidentId || incident.status === 'Resolved') {
+    return null;
+  }
+
+  const incidentTime = new Date(incident.createdAt).getTime();
+  const matches = allIncidents
+    .filter((prev) => {
+      if (prev.id === incident.id) return false;
+      if (prev.status !== 'Resolved' || !prev.resolvedAt) return false;
+      if (prev.category !== incident.category) return false;
+
+      const resolvedTime = new Date(prev.resolvedAt).getTime();
+      const diffDays = (incidentTime - resolvedTime) / DAY_MS;
+      if (diffDays < 0 || diffDays > windowDays) return false;
+
+      const dist = haversineMeters(incident.lat, incident.lng, prev.lat, prev.lng);
+      return dist <= radiusMeters;
+    })
+    .map((prev) => ({
+      id: prev.id,
+      title: prev.title,
+      distanceMeters: haversineMeters(incident.lat, incident.lng, prev.lat, prev.lng),
+      daysSinceResolved: Math.round((incidentTime - new Date(prev.resolvedAt).getTime()) / DAY_MS),
+      resolvedAt: prev.resolvedAt,
+    }))
+    .sort((a, b) => a.distanceMeters - b.distanceMeters || new Date(b.resolvedAt) - new Date(a.resolvedAt));
+
+  return matches[0] || null;
+}
+
+function enrichIncident(incident, allIncidents) {
+  const item = clone(incident);
+  if (item.possibleRecurrenceOfId) {
+    item.recurrenceLabel = `Possible recurrence of Incident #${item.possibleRecurrenceOfId}`;
+    return item;
+  }
+  const match = findPossibleRecurrence(item, allIncidents);
+  if (match) {
+    item.possibleRecurrenceOfId = match.id;
+    item.recurrenceDistanceMeters = match.distanceMeters;
+    item.recurrenceDaysSinceResolved = match.daysSinceResolved;
+    item.recurrenceLabel = `Possible recurrence of Incident #${match.id}`;
+  } else {
+    item.possibleRecurrenceOfId = null;
+    item.recurrenceLabel = null;
+  }
+  return item;
+}
+
 export async function resetDemoData() {
   await delay(100);
   const seed = createSeedDb();
@@ -79,7 +146,7 @@ export async function getWorkers() {
 export async function getIncidents(filters = {}) {
   await delay();
   const db = readDb();
-  let list = clone(db.incidents);
+  let list = db.incidents.map((inc) => enrichIncident(inc, db.incidents));
 
   if (filters.status && filters.status !== 'ALL') {
     list = list.filter((i) => i.status === filters.status);
@@ -103,10 +170,10 @@ export async function getIncidentById(id) {
   const incident = db.incidents.find((i) => String(i.id) === String(id));
   if (!incident) return null;
 
-  const result = clone(incident);
+  const result = enrichIncident(incident, db.incidents);
   if (result.linkedToIncidentId) {
     const primary = db.incidents.find((i) => i.id === result.linkedToIncidentId);
-    result.linkedPrimary = primary ? clone(primary) : null;
+    result.linkedPrimary = primary ? enrichIncident(primary, db.incidents) : null;
   } else {
     result.linkedDuplicates = db.incidents
       .filter((i) => i.linkedToIncidentId === result.id)
@@ -122,7 +189,7 @@ export async function createIncident(payload, actor) {
   const lng = Number(payload.lng);
   if (!isWithinNagarabhavi(lat, lng)) {
     throw new Error(
-      `Reports are currently restricted to Nagarabhavi (PIN ${NAGARABHAVI_PIN}). Please place the pin inside the dashed Nagarabhavi boundary.`
+      `Reports are restricted to the ${PROTOTYPE_SERVICE_AREA.label} (${PROTOTYPE_SERVICE_AREA.name}, PIN ${NAGARABHAVI_PIN}). Please place the pin inside the dashed boundary.`
     );
   }
 
@@ -146,6 +213,8 @@ export async function createIncident(payload, actor) {
     assignedWorkerName: null,
     assignedTeam: null,
     linkedToIncidentId: null,
+    possibleRecurrenceOfId: null,
+    recurrenceDistanceMeters: null,
     activeRejectionReason: null,
     beforePhoto: payload.beforePhoto,
     afterPhoto: null,
@@ -162,12 +231,30 @@ export async function createIncident(payload, actor) {
     ],
   };
 
+  const recurrenceMatch = findPossibleRecurrence(newIncident, db.incidents);
+  if (recurrenceMatch) {
+    newIncident.possibleRecurrenceOfId = recurrenceMatch.id;
+    newIncident.recurrenceDistanceMeters = recurrenceMatch.distanceMeters;
+    newIncident.recurrenceDaysSinceResolved = recurrenceMatch.daysSinceResolved;
+    newIncident.history.push(
+      makeHistoryEntry({
+        action: `Possible recurrence of Incident #${recurrenceMatch.id}`,
+        status: 'Awaiting Review',
+        actor: { name: 'FixFlow Recurrence Detector', role: 'System' },
+        note: `Matched previously resolved Incident #${recurrenceMatch.id} (~${recurrenceMatch.distanceMeters} m away, resolved ${recurrenceMatch.daysSinceResolved} days ago).`,
+      })
+    );
+  }
+
   db.incidents.unshift(newIncident);
   writeDb(db);
-  return clone(newIncident);
+  return enrichIncident(newIncident, db.incidents);
 }
 
-export async function getDuplicatePairs() {
+export async function getDuplicatePairs({
+  radiusMeters = DETECTION_CONFIG.duplicateRadiusMeters,
+  windowDays = DETECTION_CONFIG.duplicateWindowDays,
+} = {}) {
   await delay();
   const db = readDb();
   const candidates = [];
@@ -180,15 +267,23 @@ export async function getDuplicatePairs() {
       const a = active[i];
       const b = active[j];
       if (a.category !== b.category) continue;
+
+      const diffDays = Math.abs(new Date(a.createdAt) - new Date(b.createdAt)) / DAY_MS;
+      if (diffDays > windowDays) continue;
+
       const dist = haversineMeters(a.lat, a.lng, b.lat, b.lng);
       const key = pairKey(a.id, b.id);
-      if (dist <= 350 && !db.dismissedDuplicatePairs.includes(key)) {
+      if (dist <= radiusMeters && !db.dismissedDuplicatePairs.includes(key)) {
+        const similarityScore = jaccardWordSimilarity(a.description, b.description);
         // Order older first as suggested primary
         const [primary, secondary] =
           new Date(a.createdAt) <= new Date(b.createdAt) ? [a, b] : [b, a];
         candidates.push({
           key,
           distanceMeters: dist,
+          windowDays: Math.round(diffDays),
+          similarityScore,
+          similarityPercent: Math.round(similarityScore * 100),
           primary: clone(primary),
           secondary: clone(secondary),
         });
@@ -196,7 +291,9 @@ export async function getDuplicatePairs() {
     }
   }
 
-  return candidates;
+  return candidates.sort(
+    (a, b) => b.similarityScore - a.similarityScore || a.distanceMeters - b.distanceMeters
+  );
 }
 
 export async function linkDuplicateIncident(duplicateId, primaryId, actor) {
@@ -395,9 +492,9 @@ export async function getPublicStats() {
   if (resolved.length > 0) {
     const totalHours = resolved.reduce((acc, inc) => {
       const diffMs = new Date(inc.resolvedAt) - new Date(inc.createdAt);
-      return acc + Math.max(diffMs / 3600000, 1);
+      return acc + Math.max(diffMs / 3600000, 0);
     }, 0);
-    avgHours = Math.round(totalHours / resolved.length);
+    avgHours = Number((totalHours / resolved.length).toFixed(1));
   }
 
   return {
@@ -410,16 +507,20 @@ export async function getPublicStats() {
 export async function getDashboardMetrics() {
   await delay();
   const db = readDb();
-  const incidents = db.incidents.filter((i) => !i.linkedToIncidentId);
+  const incidents = db.incidents
+    .filter((i) => !i.linkedToIncidentId)
+    .map((inc) => enrichIncident(inc, db.incidents));
 
   const resolved = incidents.filter((i) => i.status === 'Resolved' && i.resolvedAt);
   const avgResolutionHours =
     resolved.length > 0
-      ? Math.round(
-          resolved.reduce(
-            (sum, i) => sum + Math.max((new Date(i.resolvedAt) - new Date(i.createdAt)) / 3600000, 1),
-            0
-          ) / resolved.length
+      ? Number(
+          (
+            resolved.reduce(
+              (sum, i) => sum + Math.max((new Date(i.resolvedAt) - new Date(i.createdAt)) / 3600000, 0),
+              0
+            ) / resolved.length
+          ).toFixed(1)
         )
       : 0;
 
@@ -428,43 +529,49 @@ export async function getDashboardMetrics() {
     const catResolved = resolved.filter((i) => i.category === cat);
     byCategory[cat] =
       catResolved.length > 0
-        ? Math.round(
-            catResolved.reduce(
-              (sum, i) =>
-                sum + Math.max((new Date(i.resolvedAt) - new Date(i.createdAt)) / 3600000, 1),
-              0
-            ) / catResolved.length
+        ? Number(
+            (
+              catResolved.reduce(
+                (sum, i) =>
+                  sum + Math.max((new Date(i.resolvedAt) - new Date(i.createdAt)) / 3600000, 0),
+                0
+              ) / catResolved.length
+            ).toFixed(1)
           )
         : null;
   });
 
-  // Group recurring locations by neighborhood
-  const neighborhoodMap = new Map();
+  // Group hotspots by rounded location (~100 m grid) and category
+  const hotspotMap = new Map();
   incidents.forEach((inc) => {
-    const key = inc.neighborhood || 'Nagarabhavi (560072)';
-    const existing = neighborhoodMap.get(key) || {
-      neighborhood: key,
+    const { gridLat, gridLng } = roundGridCoords(inc.lat, inc.lng);
+    const key = `${gridLat}|${gridLng}|${inc.category}`;
+    const existing = hotspotMap.get(key) || {
+      gridKey: key,
+      gridLat,
+      gridLng,
+      category: inc.category,
+      categoryLabel: CATEGORY_LABELS[inc.category] || inc.category,
+      neighborhood: inc.neighborhood || 'Nagarabhavi (560072)',
       count: 0,
       openCount: 0,
-      categories: new Set(),
+      recurrenceCount: 0,
       latestIncidentId: inc.id,
     };
     existing.count += 1;
     if (inc.status !== 'Resolved') existing.openCount += 1;
-    existing.categories.add(inc.category);
-    neighborhoodMap.set(key, existing);
+    if (inc.possibleRecurrenceOfId) existing.recurrenceCount += 1;
+    hotspotMap.set(key, existing);
   });
 
-  const recurringLocations = Array.from(neighborhoodMap.values())
-    .map((entry) => ({
-      ...entry,
-      categories: Array.from(entry.categories),
-    }))
-    .sort((a, b) => b.count - a.count)
+  const recurringLocations = Array.from(hotspotMap.values())
+    .sort((a, b) => b.count - a.count || b.openCount - a.openCount)
     .slice(0, 6);
 
+  const recurrenceIncidents = incidents.filter((i) => Boolean(i.possibleRecurrenceOfId));
+
   return {
-    incidents: clone(incidents),
+    incidents,
     totalCount: incidents.length,
     resolvedCount: resolved.length,
     awaitingVerificationCount: incidents.filter((i) => i.status === 'Ready for Verification').length,
@@ -472,5 +579,6 @@ export async function getDashboardMetrics() {
     avgResolutionHours,
     avgByCategoryHours: byCategory,
     recurringLocations,
+    recurrenceIncidents,
   };
 }

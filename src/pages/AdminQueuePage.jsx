@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CopyCheck, MapPin, Users } from 'lucide-react';
+import { ArrowRight, CopyCheck, MapPin, RotateCcw, Users } from 'lucide-react';
 import { getDuplicatePairs, getIncidents } from '../services/api';
 import { CATEGORIES, CATEGORY_LABELS, STATUSES, formatShortDate } from '../utils/constants';
 import { StatusBadge } from '../components/StatusBadge';
@@ -11,6 +11,7 @@ export function AdminQueuePage() {
   const [dupCount, setDupCount] = useState(0);
   const [statusFilter, setStatusFilter] = useState('Awaiting Review');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [recurrenceOnly, setRecurrenceOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -37,12 +38,14 @@ export function AdminQueuePage() {
   const filtered = incidents.filter((inc) => {
     if (statusFilter !== 'ALL' && inc.status !== statusFilter) return false;
     if (categoryFilter !== 'ALL' && inc.category !== categoryFilter) return false;
+    if (recurrenceOnly && !inc.possibleRecurrenceOfId) return false;
     return true;
   });
 
   const awaitingCount = incidents.filter(
     (i) => i.status === 'Awaiting Review' && !i.linkedToIncidentId
   ).length;
+  const recurrenceCount = incidents.filter((i) => Boolean(i.possibleRecurrenceOfId)).length;
 
   return (
     <section className="page-section">
@@ -129,6 +132,14 @@ export function AdminQueuePage() {
                 {cat.label}
               </button>
             ))}
+            <button
+              type="button"
+              className={`filter-chip ${recurrenceOnly ? 'active' : ''}`}
+              onClick={() => setRecurrenceOnly((v) => !v)}
+            >
+              <RotateCcw size={13} />
+              Possible Recurrences ({recurrenceCount})
+            </button>
           </div>
         </div>
 
@@ -196,6 +207,21 @@ export function AdminQueuePage() {
                         'Unassigned — awaiting crew dispatch'
                       )}
                     </p>
+                    {inc.possibleRecurrenceOfId ? (
+                      <div
+                        className="callout callout-warning"
+                        style={{ marginTop: 8, padding: '7px 11px', fontSize: '0.84rem' }}
+                      >
+                        <RotateCcw size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>
+                          <strong>Possible recurrence of Incident #{inc.possibleRecurrenceOfId}</strong>{' '}
+                          (previously resolved within 90 days) —{' '}
+                          <Link to={`/incidents/${inc.possibleRecurrenceOfId}`} style={{ fontWeight: 700 }}>
+                            View #{inc.possibleRecurrenceOfId}
+                          </Link>
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

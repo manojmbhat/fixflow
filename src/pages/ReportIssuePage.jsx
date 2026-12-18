@@ -8,6 +8,7 @@ import {
   NAGARABHAVI_CENTER,
   NAGARABHAVI_LOCALITIES,
   NAGARABHAVI_PIN,
+  PROTOTYPE_SERVICE_AREA,
   isWithinNagarabhavi,
 } from '../utils/constants';
 import { SAMPLE_PHOTOS } from '../mock/photos';
@@ -106,7 +107,7 @@ export function ReportIssuePage() {
           </div>
           <span className="callout callout-info" style={{ padding: '8px 14px' }}>
             <MapPin size={16} />
-            Service Zone: PIN {NAGARABHAVI_PIN}
+            {PROTOTYPE_SERVICE_AREA.label}: {PROTOTYPE_SERVICE_AREA.name} (PIN {NAGARABHAVI_PIN})
           </span>
         </div>
 

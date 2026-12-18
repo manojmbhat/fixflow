@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Flame, Lock, MapPin } from 'lucide-react';
+import { Flame, Lock, MapPin, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getDashboardMetrics } from '../services/api';
-import { CATEGORIES, CATEGORY_LABELS, STATUSES } from '../utils/constants';
+import { CATEGORIES, CATEGORY_LABELS, DETECTION_CONFIG, STATUSES } from '../utils/constants';
 import { IncidentMap } from '../components/IncidentMap';
 import { ErrorBanner, LoadingSkeleton } from '../components/StateViews';
 
@@ -223,59 +223,108 @@ export function DashboardPage() {
                 />
               </div>
 
-              <div className="card card-padded">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                  <Flame size={18} color="var(--danger)" />
-                  <h2 style={{ fontSize: '1.1rem' }}>Recurring Locations</h2>
-                </div>
-                <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-                  Neighborhood corridors with the highest cumulative civic reports. Click to focus on
-                  the map.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {metrics.recurringLocations.map((loc) => (
-                    <button
-                      key={loc.neighborhood}
-                      type="button"
-                      className="card card-interactive"
-                      style={{
-                        padding: '12px 14px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                      onClick={() => {
-                        setStatusFilter('ALL');
-                        setCategoryFilter('ALL');
-                        setSelectedId(loc.latestIncidentId);
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <MapPin size={14} color="var(--primary)" />
-                          {loc.neighborhood}
-                        </div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 3 }}>
-                          {loc.categories.map((c) => CATEGORY_LABELS[c] || c).join(', ')} •{' '}
-                          {loc.openCount} open
-                        </div>
-                      </div>
-                      <span
-                        className="mono"
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div className="card card-padded">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                    <Flame size={18} color="var(--danger)" />
+                    <h2 style={{ fontSize: '1.1rem' }}>Hotspot Grid (~100 m × Category)</h2>
+                  </div>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
+                    Grouped by rounded coordinates (~100 m grid) and category. Click a hotspot to
+                    focus the map.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {metrics.recurringLocations.map((loc) => (
+                      <button
+                        key={loc.gridKey}
+                        type="button"
+                        className="card card-interactive"
                         style={{
-                          padding: '4px 10px',
-                          borderRadius: 'var(--radius-pill)',
-                          background: 'var(--bg-subtle)',
-                          fontWeight: 700,
+                          padding: '12px 14px',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 10,
+                        }}
+                        onClick={() => {
+                          setStatusFilter('ALL');
+                          setCategoryFilter(loc.category);
+                          setSelectedId(loc.latestIncidentId);
                         }}
                       >
-                        {loc.count} {loc.count === 1 ? 'report' : 'reports'}
-                      </span>
-                    </button>
-                  ))}
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <MapPin size={14} color="var(--primary)" />
+                            {loc.categoryLabel} · {loc.neighborhood}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                            <span className="mono">
+                              Grid ({loc.gridLat.toFixed(3)}, {loc.gridLng.toFixed(3)})
+                            </span>{' '}
+                            • {loc.openCount} open
+                            {loc.recurrenceCount > 0 ? ` • ${loc.recurrenceCount} recurrence` : ''}
+                          </div>
+                        </div>
+                        <span
+                          className="mono"
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: 'var(--radius-pill)',
+                            background: 'var(--bg-subtle)',
+                            fontWeight: 700,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {loc.count} {loc.count === 1 ? 'report' : 'reports'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card card-padded">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                    <RotateCcw size={18} color="var(--warning)" />
+                    <h2 style={{ fontSize: '1.08rem' }}>
+                      Possible Recurrences ({metrics.recurrenceIncidents?.length || 0})
+                    </h2>
+                  </div>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
+                    Active same-category reports within{' '}
+                    <strong>{DETECTION_CONFIG.recurrenceRadiusMeters} m</strong> of an incident
+                    resolved in the past <strong>{DETECTION_CONFIG.recurrenceWindowDays} days</strong>.
+                  </p>
+                  {metrics.recurrenceIncidents?.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {metrics.recurrenceIncidents.map((inc) => (
+                        <div
+                          key={inc.id}
+                          className="callout callout-warning"
+                          style={{ padding: '10px 12px', flexDirection: 'column', gap: 4 }}
+                        >
+                          <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                            <Link to={`/incidents/${inc.id}`}>
+                              #{inc.id} · {inc.title}
+                            </Link>
+                          </div>
+                          <div style={{ fontSize: '0.82rem' }}>
+                            Possible recurrence of{' '}
+                            <Link
+                              to={`/incidents/${inc.possibleRecurrenceOfId}`}
+                              style={{ fontWeight: 700 }}
+                            >
+                              Incident #{inc.possibleRecurrenceOfId}
+                            </Link>{' '}
+                            ({CATEGORY_LABELS[inc.category]} • {inc.neighborhood})
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="field-hint">No possible recurrences flagged currently.</p>
+                  )}
                 </div>
               </div>
             </div>
